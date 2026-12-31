@@ -1,0 +1,41 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Find project
+        run: |
+          if [ -z "$(find . -name 'settings.gradle*')" ]; then
+            for z in *.zip; do unzip -oq "$z" -d unzipped; done
+          fi
+          F=$(find . -name 'settings.gradle*' | head -n 1)
+          if [ -z "$F" ]; then echo "::error::Android project nahi mila. ZIP check karo."; exit 1; fi
+          echo "DIR=$(dirname "$F")" >> "$GITHUB_ENV"
+      - name: Create debug key if missing
+        run: |
+          cd "$DIR"
+          [ -f debug.keystore ] || keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Build debug APK
+        shell: bash
+        run: |
+          cd "$DIR"
+          if [ -f gradlew ]; then G="bash gradlew"; else G=gradle; fi
+          $G assembleDebug --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+      - name: SHOW ERROR
+        if: failure()
+        run: |
+          [ -f build.log ] && { grep '^e: ' build.log | head -n 20; grep -A 15 'What went wrong' build.log | head -n 40; } || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-apk-v1.3
+          path: '**/build/outputs/apk/debug/*.apk'
